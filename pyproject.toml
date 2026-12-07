@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "burnmap"
+version = "0.1.0"
+description = "Prompt-cache and token-waste X-Ray for Claude Code and Codex transcripts. Single-file CLI + MCP server, zero dependencies."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.11"
+authors = [{ name = "Ayoub Boughzala" }]
+keywords = ["claude-code", "codex", "mcp", "tokens", "prompt-cache", "cli", "observability"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Software Development :: Quality Assurance",
+]
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/Boughzala-ayoub/burnmap"
+Repository = "https://github.com/Boughzala-ayoub/burnmap"
+Issues = "https://github.com/Boughzala-ayoub/burnmap/issues"
+
+[project.scripts]
+burnmap = "burnmap:main"
+
+[tool.setuptools]
+py-modules = ["burnmap"]
