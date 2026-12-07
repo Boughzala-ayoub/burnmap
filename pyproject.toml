@@ -3,7 +3,7 @@ requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "burnmap"
+name = "burnmap-cli"
 version = "0.1.0"
 description = "Prompt-cache and token-waste X-Ray for Claude Code and Codex transcripts. Single-file CLI + MCP server, zero dependencies."
 readme = "README.md"

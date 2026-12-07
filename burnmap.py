@@ -3048,15 +3048,25 @@ def build_session_autopsy(
 
 # ---------- Renderers (terminal, MCP focus, HTML) ----------
 
-def render_terminal(rep: dict, focus: str = "summary") -> str:
+def render_terminal(rep: dict, focus: str = "summary", color: bool = False) -> str:
+    def _c(code: str, text: str) -> str:
+        return f"\x1b[{code}m{text}\x1b[0m" if color else text
+
     m = rep["meta"]
     days_lbl = f"last {m['days']}d" if m["days"] else "all time"
-    lines: list[str] = [
-        f"BURNMAP ({days_lbl})  {m['sessions']} sessions  {m['calls']} calls  {fmt_usd(m['pico'])} API list equiv"
-    ]
+    sess_lbl = f"{m['sessions']} sessions"
+    calls_lbl = f"{m['calls']} calls"
+    usd_lbl = f"{fmt_usd(m['pico'])} API list equiv"
+    hdr = (
+        f"{_c('1', f'BURNMAP ({days_lbl})')}  "
+        f"{_c('36', sess_lbl)}  "
+        f"{_c('36', calls_lbl)}  "
+        f"{_c('1;33', usd_lbl)}"
+    )
+    lines: list[str] = [hdr]
     if m["unpriced"]:
         unp = ", ".join(f"{u['model']}: {u['calls']} calls / {fmt_tok(u['tokens'])} tok" for u in m["unpriced"][:3])
-        lines.append(f"  unpriced (excluded from $): {unp}")
+        lines.append(_c("2", f"  unpriced (excluded from $): {unp}"))
 
     if focus == "bombs":
         lines.append("Top tool-result context bombs (up to; assumes result stayed until compaction):")
@@ -3102,7 +3112,12 @@ def render_terminal(rep: dict, focus: str = "summary") -> str:
         return "\n".join(lines)
 
     # Default summary (strictly <= 40 lines)
-    lines.append("Where it went:")
+    lines.append(_c("1;34", "Where it went:"))
+    bar_colors = {
+        "startup": "36", "carryover": "2", "tool_results": "34", "prompts": "32",
+        "own_output": "35", "unattributed": "2", "output": "33", "advisor": "31",
+    }
+    max_pct = max((sp["pct"] for sp in rep["split"]), default=1.0) or 1.0
     for sp in rep["split"]:
         if sp["pico"] == 0 and sp["tokens"] == 0:
             continue
@@ -3112,36 +3127,48 @@ def render_terminal(rep: dict, focus: str = "summary") -> str:
         elif sp["key"] == "tool_results" and sp.get("by_tool"):
             top2 = ", ".join(f"{t['tool']} {fmt_usd(t['pico'])}" for t in sp["by_tool"][:2])
             extra = f" ({top2})"
-        lines.append(f"  {sp['label']:24s} {fmt_usd(sp['pico']):>8s} ({sp['pct']:>4.1f}%){extra}")
+        if color:
+            bar_n = max(1, round(14 * sp["pct"] / max_pct)) if sp["pct"] >= 0.5 else 0
+            bc = bar_colors.get(sp["key"], "37")
+            bar_s = f" {_c(bc, '█' * bar_n)}" if bar_n else ""
+            lbl = _c("1" if sp["pct"] >= 20 else "0", f"{sp['label']:24s}")
+            usd_s = _c(bc if sp["pct"] >= 15 else "1", f"{fmt_usd(sp['pico']):>8s}")
+            pct_s = _c("2", f"({sp['pct']:>4.1f}%)")
+            lines.append(f"  {lbl} {usd_s} {pct_s}{bar_s}{_c('2', extra)}")
+        else:
+            lines.append(f"  {sp['label']:24s} {fmt_usd(sp['pico']):>8s} ({sp['pct']:>4.1f}%){extra}")
 
     if rep["fixes"]:
-        lines.append("Fixes:")
+        lines.append(_c("1;34", "Fixes:"))
         for fx in rep["fixes"][:3]:
-            lines.append(f"  - [{fmt_usd(fx['pico'])}] {fx['text']}")
+            tag = _c("1;33", f"[{fmt_usd(fx['pico'])}]")
+            lines.append(f"  - {tag} {fx['text']}")
 
     if rep["windows"]:
         w0 = rep["windows"][0]
-        lines.append(f"Busiest 5h stretch (burnmap's own rolling measure): {fmt_ts(w0['start'])}..{fmt_ts(w0['end'], '%H:%M')} {fmt_usd(w0['pico'])} — {w0['why']}")
+        lbl = _c("1;34", "Busiest 5h stretch")
+        lines.append(f"{lbl} (burnmap's own rolling measure): {fmt_ts(w0['start'])}..{fmt_ts(w0['end'], '%H:%M')} {_c('1;31', fmt_usd(w0['pico']))} — {w0['why']}")
 
     if rep["bombs"]:
-        lines.append("Top bombs (up to; assumes result stayed until compaction):")
+        lines.append(_c("1;34", "Top bombs") + _c("2", " (up to; assumes result stayed until compaction):"))
         for b in rep["bombs"][:5]:
-            lines.append(f"  {b['label'][:40]:40s} ~{fmt_tok(b['tokens']):>5s} ({b['basis'][:4]}) {b['rereads']:>3d}x {fmt_usd(b['entry_pico'] + b['carry_pico']):>7s}")
+            cost_s = _c("33", f"{fmt_usd(b['entry_pico'] + b['carry_pico']):>7s}")
+            lines.append(f"  {b['label'][:40]:40s} ~{fmt_tok(b['tokens']):>5s} ({b['basis'][:4]}) {b['rereads']:>3d}x {cost_s}")
 
     if rep["misses"]["by_cause"]:
         parts = [f"{k}:{v['count']} ({fmt_usd(v['excess_pico'])})" for k, v in list(rep["misses"]["by_cause"].items())[:4]]
-        lines.append("Misses (overlay): " + "  ".join(parts))
+        lines.append(_c("1;34", "Misses (overlay): ") + "  ".join(parts))
 
     st = rep["startup"]
-    lines.append(f"Startup: main {st['main']['count']}x avg {fmt_tok(st['main']['mean_tokens'])} ({fmt_usd(st['main']['pico'])}); "
+    lines.append(_c("1;34", "Startup: ") + f"main {st['main']['count']}x avg {fmt_tok(st['main']['mean_tokens'])} ({fmt_usd(st['main']['pico'])}); "
                  f"sub {st['subagent']['count']}x avg {fmt_tok(st['subagent']['mean_tokens'])} ({fmt_usd(st['subagent']['pico'])})")
 
     if rep["codex_quota"]:
         q = rep["codex_quota"][0]
-        lines.append(f"Codex quota ({q['limit_id']}): {q['first_pct']}% -> {q['last_pct']}% (max jump +{q['max_jump_pct']}%)")
+        lines.append(_c("2", f"Codex quota ({q['limit_id']}): {q['first_pct']}% -> {q['last_pct']}% (max jump +{q['max_jump_pct']}%)"))
 
     if rep["verify"]["not_in_transcript_usd"] > 0.01:
-        lines.append(f"Not in transcript (cost-state surplus, e.g. side Haiku calls): ${rep['verify']['not_in_transcript_usd']:,.2f}")
+        lines.append(_c("2", f"Not in transcript (cost-state surplus, e.g. side Haiku calls): ${rep['verify']['not_in_transcript_usd']:,.2f}"))
 
     return "\n".join(lines[:40])
 
@@ -3972,15 +3999,23 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--share", action="store_true", help="Anonymise project names, session ids, and paths.")
     ap.add_argument("--verify", action="store_true", help="Verify exact per-call span identity and compare against cost-state.")
     ap.add_argument("--rebuild", action="store_true", help="Drop and rebuild the SQLite cache first.")
+    ap.add_argument("--color", action="store_true", help="Force ANSI colors and bars in terminal output.")
+    ap.add_argument("--no-color", action="store_true", help="Disable ANSI colors and bars in terminal output.")
     ap.add_argument("--mcp", action="store_true", help="Run as stdio MCP server.")
     ap.add_argument("--selftest", action="store_true", help="Run offline self-test suite.")
     args = ap.parse_args(argv)
 
-    if args.selftest:
-        run_selftest()
-        return 0
     if args.mcp:
         run_mcp()
+        return 0
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
+    if args.selftest:
+        run_selftest()
         return 0
 
     if args.session and not (args.as_json or args.html or args.open_page or args.verify):
@@ -4021,7 +4056,8 @@ def main(argv: list[str] | None = None) -> int:
             webbrowser.open(out_p.resolve().as_uri())
         return 0
 
-    print(render_terminal(rep))
+    use_color = (args.color or (sys.stdout.isatty() and not os.environ.get("NO_COLOR"))) and not args.no_color
+    print(render_terminal(rep, color=use_color))
     return 0
 
 

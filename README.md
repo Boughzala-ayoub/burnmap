@@ -12,7 +12,7 @@
 
 <br>
 
-<img src="assets/demo.gif" alt="burnmap CLI X-Ray and standalone HTML receipt page demo" width="880">
+<img src="assets/demo.gif" alt="burnmap CLI report and standalone HTML receipt demo" width="880">
 
 </div>
 
@@ -20,71 +20,76 @@
 
 ## Why burnmap?
 
-You hit your 5-hour Claude Code or Codex limit mid-sprint and have no idea what burned through it. Subscription meters only show a percentage bar — they hide the real culprits:
+Tools like `ccusage` tell you **how much** you spent; **burnmap** tells you **why** — breaking every dollar into root causes, ranked fixes, and a shareable receipt page.
 
-- **Hidden advisor tax** — advisor calls re-read your entire context *uncached* and are omitted from Claude Code's top-level usage totals.
-- **Context bombs** — one 25k-token `Read` or `Bash` output carried across 100+ turns silently dominates your cache-read bill.
-- **Idle cache misses** — stepping away for 6 minutes triggers a `ttl_expired` rewrite of 150k+ tokens on your next turn.
-- **Startup tax** — system prompts, built-in tools, MCP schemas, `CLAUDE.md`, and skills quietly add 40–60k tokens to every fresh session.
+Subscription meters hide the mechanics that quietly drain your 5-hour limits:
 
-**burnmap** reads your local transcripts and gives you a 100%-conserved cost breakdown, ranked fixes, and a shareable zero-JS HTML receipt page — in **one Python file**, with **zero dependencies** and **zero network calls**.
+- **Startup tax on every session** — system prompts, built-in tools, MCP schemas, skills, and `CLAUDE.md` often add 40–60k tokens before your first message.
+- **Idle cache rewrites** — stepping away past your cache TTL (5 minutes on standard writes, or 1 hour on extended writes) forces a full context rewrite on your next turn.
+- **Repeated tool outputs ("context bombs")** — a single large `Read`, `Bash`, or MCP payload that stays in history gets re-read dozens of times until compaction.
+- **Uncached advisor calls (when enabled)** — advisor turns re-read the entire conversation uncached, which can quickly become the largest slice of a heavy session.
+
+**One Python file (`burnmap.py`), zero dependencies, zero network calls, nothing runs until invoked.**
 
 ---
 
 ## Install
 
-Requires **Python 3.11+**. Nothing runs in the background; nothing leaves your machine.
+Requires **Python 3.11+**.
 
-### Instant run (no install)
-
-```bash
-uvx --from git+https://github.com/Boughzala-ayoub/burnmap burnmap --days 30 --open
-```
-
-### Global install (single command)
+### Global install (recommended — stays 100% offline after install)
 
 ```bash
 # uv (recommended)
 uv tool install git+https://github.com/Boughzala-ayoub/burnmap
 
-# pip / pipx
-pip install git+https://github.com/Boughzala-ayoub/burnmap
+# pipx (recommended on Debian/Ubuntu/Homebrew Python)
+pipx install git+https://github.com/Boughzala-ayoub/burnmap
 ```
 
-<details>
-<summary><b>Zero-pip / zero-uv install (macOS, Linux, Windows PowerShell)</b></summary>
+> **Note:** Always install from this Git URL (`burnmap-cli` package metadata, installs the `burnmap` command). The short name `burnmap` on PyPI belongs to an unrelated package.
+
+### Zero-`uv` / zero-`pipx` install (single script)
 
 **macOS / Linux** (downloads only `burnmap.py` to `~/.local/bin/burnmap`):
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Boughzala-ayoub/burnmap/main/install.sh | sh
 ```
 
-**Windows (PowerShell)** (downloads only `burnmap.py` + `burnmap.cmd` shim):
+**Windows (PowerShell)** (downloads `burnmap.py` + `burnmap.cmd` shim):
 ```powershell
 irm https://raw.githubusercontent.com/Boughzala-ayoub/burnmap/main/install.ps1 | iex
 ```
 
-</details>
+### One-off trial (requires `uv` and `git`)
+
+```bash
+uvx --from git+https://github.com/Boughzala-ayoub/burnmap burnmap --days 30 --open
+```
+
+*(Because an unpinned `uvx --from git+…` checks the remote repository on launch, prefer a global install above for everyday offline use and MCP.)*
 
 ---
 
-## Add as an MCP Server (1 command)
+## Add as an MCP Server
 
-Give Claude Code, Codex, Cursor, or T3 Code the ability to audit its own token burn mid-session:
+After installing globally (`uv tool install`, `pipx install`, or `install.sh`), register `burnmap` with one command so your agent can inspect its own token burn mid-session with zero network calls:
 
 ```bash
-# Claude Code (if installed globally)
+# Claude Code (macOS / Linux, or Windows via uv tool / pipx)
 claude mcp add burnmap --scope user -- burnmap --mcp
-
-# Claude Code (zero-install via uvx)
-claude mcp add burnmap --scope user -- uvx --from git+https://github.com/Boughzala-ayoub/burnmap burnmap --mcp
 
 # Codex
 codex mcp add burnmap -- burnmap --mcp
 ```
 
+> **Windows (`install.ps1`) note:** Claude Code and Codex on Windows don't execute `.cmd` shims directly — use the `python "<path>\burnmap.py" --mcp` command printed at the end of `install.ps1`:
+> ```powershell
+> claude mcp add burnmap --scope user -- python "$env:LOCALAPPDATA\Programs\burnmap\burnmap.py" --mcp
+> ```
+
 <details>
-<summary><b>Cursor / T3 Code JSON config</b></summary>
+<summary><b>Cursor / generic JSON MCP config</b></summary>
 
 ```json
 {
@@ -92,18 +97,6 @@ codex mcp add burnmap -- burnmap --mcp
     "burnmap": {
       "command": "burnmap",
       "args": ["--mcp"]
-    }
-  }
-}
-```
-
-Or without global install:
-```json
-{
-  "mcpServers": {
-    "burnmap": {
-      "command": "uvx",
-      "args": ["--from", "git+https://github.com/Boughzala-ayoub/burnmap", "burnmap", "--mcp"]
     }
   }
 }
@@ -117,9 +110,9 @@ Or without global install:
 |---|---|
 | `burn_report` | Summary or focused view (`summary`, `bombs`, `cache`, `startup`, `windows`) for any day window or project |
 | `session_autopsy` | Inspects the current (or specified) session's context size, startup tax, top active tool results, cache misses, and #1 fix |
-| `burn_page` | Generates the standalone HTML receipt page (or `inline: true` themed for T3 Code `html_render`) and returns its path |
+| `burn_page` | Writes the standalone HTML receipt page (or `inline: true` for embedded HTML viewers) and returns its path |
 
-Every MCP text response stays compact (capped at 3,000 characters) so inspecting token waste never creates token waste.
+Every MCP text response is plain text capped at 3,000 characters.
 
 ---
 
@@ -127,10 +120,10 @@ Every MCP text response stays compact (capped at 3,000 characters) so inspecting
 
 | Signal | How burnmap computes it |
 |---|---|
-| **Exact category split** | Prefix-ordered context spans that sum to **100%** of API-list-equivalent input + output cost: startup context, compaction carryover, tool results (by tool), prompts & attachments, prior replies, model output (including thinking tokens), and **advisor calls** |
-| **Context bombs** | Finds the exact `Bash`, `Read`, or MCP results that grew context and got re-read 50–150× before compaction, with honest upper-bound carry estimates |
-| **Cache misses (overlay)** | Classifies cache invalidations into `ttl_expired`, `model_switch`, `prefix_changed`, `compaction`, `trim`, and `unknown` — shown as an overlay, never double-counted into totals |
-| **Busiest 5h stretches** | Rolling 5-hour spend peaks with an automatic one-line root cause (plus logged `used_percent` quota jumps for Codex) |
+| **Full category split** | Accounts for 100% of API-list-equivalent input and output spend with no double-counting: startup context, compaction carryover, tool results (by tool), prompts & attachments, prior replies, unattributed growth, model output (including thinking tokens), and advisor calls |
+| **Context bombs** | Surfaces large `Bash`, `Read`, and MCP results that stayed in context and got re-read 50–150× before compaction, with explicit upper-bound carry estimates |
+| **Cache misses (overlay)** | Classifies cache invalidations into 7 causes — `ttl_expired` (5m and 1h Claude TTLs), `likely_idle_expiry` (Codex), `model_switch`, `prefix_changed`, `compaction`, `trim`, and `unknown` — shown as an overlay, never double-counted into totals |
+| **Busiest 5h stretches** | Rolling 5-hour spend peaks with an automatic one-line cause (plus logged `used_percent` quota jumps for Codex) |
 | **Startup baseline tax** | Measures real first-call context for main sessions vs subagents, apportioned across built-in tools, skills, system prompt, MCP schemas, and `CLAUDE.md` |
 | **Shareable receipt page** | Zero-JS, zero-CDN standalone HTML with a torn-edge monospace receipt ledger, hourly spend SVG, stacked bars, and `--share` anonymization |
 
@@ -139,42 +132,39 @@ Every MCP text response stays compact (capped at 3,000 characters) so inspecting
 ## CLI Usage
 
 ```bash
-burnmap                              # terminal summary, last 7 days (Claude + Codex)
-burnmap --days 30 --open             # generate standalone HTML receipt page and open it
-burnmap --days 30 --html report.html --share   # anonymized HTML safe to post publicly
-burnmap --session <id-prefix>        # autopsy of one session
-burnmap --project my-app --days 14   # filter to one project
-burnmap --days 0 --verify            # assert exact 100% span conservation vs cost-state
-burnmap --json                       # machine-readable JSON report
-burnmap --selftest                   # run offline self-test suite
+burnmap                                       # terminal summary, last 7 days (Claude + Codex)
+burnmap --days 30 --open                      # generate standalone HTML receipt page and open it
+burnmap --days 30 --html report.html --share  # anonymized HTML safe to post publicly
+burnmap --session <id-prefix>                 # autopsy of one session
+burnmap --project my-app --days 14            # filter to one project
+burnmap --days 0 --verify                     # check span conservation & compare with cost-state
+burnmap --json                                # machine-readable JSON report
+burnmap --no-color                            # disable ANSI colors/bars on TTY
+burnmap --selftest                            # run offline self-test suite
 ```
 
 ---
 
 ## Privacy
 
-- **Zero network calls.** burnmap reads only local Claude Code (`~/.claude`) and Codex (`~/.codex`) transcripts and caches parsed metadata in `~/.burnmap/cache.db`.
-- **No tool-result payloads stored.** Tool outputs are never stored, displayed, or returned; labels are redacted for secret patterns (`sk-`, `ghp_`, `AKIA`, `Bearer`, `KEY=...`, 32+ hex/base64 runs) and home paths (`~`) before touching SQLite.
-- **Built-in `--share` anonymizer.** Replaces project names with `project A, B, C`, drops session IDs, and reduces labels to tool name + file extension (`Read *.ts`, `mcp:server A`) so you can share receipts safely.
+- **Zero network calls.** Reads only local Claude Code (`~/.claude`) and Codex (`~/.codex`) transcripts and caches parsed metadata in `~/.burnmap/cache.db`.
+- **No tool-result content stored.** Tool outputs are never stored, displayed, or returned; labels are redacted for secret patterns (`sk-`, `ghp_`, `AKIA`, `Bearer`, `KEY=...`, 32+ hex/base64 runs) and home paths (`~`) before touching SQLite.
+- **Built-in `--share` anonymizer.** Replaces project names with `project A, B, C`, drops session IDs, and reduces labels to tool name + extension (`Read *.html`, `mcp:server A`) so receipts are safe to share publicly.
 
 ---
 
-## Pricing & Accuracy
+## Pricing & Verification
 
 - All `$` figures are **API list-price equivalents** (a proxy for rate-limit weight; subscription users do not pay list price).
-- Rates are stored as integer pico-dollars per token. Models without a known price (including Codex models by default) are tracked accurately in tokens under **unpriced, excluded from `$` figures** — override or add models via `BURNMAP_PRICES=/path/to/prices.json`.
-- Codex files imported from Claude (`external-import-turn-*`) are automatically skipped so sessions are never double-counted.
-- Estimates are always explicitly labelled (`step_growth` / `apportioned`, `up to`, `apportioned by characters`, and `burnmap's own rolling measure`).
-
----
-
-## Verify Locally
+- Rates are stored as integer pico-dollars per token. Models without a known price (including Codex models by default) are tracked in tokens under **unpriced, excluded from `$` figures** — add or override models via `BURNMAP_PRICES=/path/to/prices.json`.
+- Codex files imported from Claude (`external-import-turn-*`) are skipped automatically so sessions are never double-counted.
+- `burnmap --days 0 --verify` runs two separate checks: (1) self-consistency verifying that every call's category breakdown sums exactly to that call's total spend, and (2) a cross-check against Claude Code's local `cost-state` records, reporting any side-call surplus (such as background Haiku calls absent from transcripts).
 
 ```bash
 burnmap --selftest
 ```
 
-Runs the offline self-test suite in a temporary directory: transcript deduplication, advisor iterations, exact integer span conservation, all 5 cache-miss causes, secret & XSS hygiene, incremental SQLite cache rebuilds, and a full subprocess stdio MCP round trip.
+Runs the offline self-test suite in a temporary directory: transcript deduplication, advisor iterations, exact per-call category conservation, 5 core cache-miss paths (including 5m and 1h TTLs), secret & XSS hygiene, incremental SQLite cache rebuilds, and a full subprocess stdio MCP round trip.
 
 ## License
 
